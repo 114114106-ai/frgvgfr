@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>各年級人數統計儀表板 (CSV 讀取版)</title>
+  <title>各地區佔比統計圓餅圖 (8-2-1.csv 讀取版)</title>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <style>
     :root {
@@ -32,7 +32,7 @@
     }
 
     .container {
-      max-width: 1000px;
+      max-width: 960px;
       margin: 0 auto;
     }
 
@@ -107,11 +107,16 @@
       border-color: #fde68a;
     }
 
-    .summary-grid {
+    .content-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 1rem;
-      margin-bottom: 1.5rem;
+      grid-template-columns: 1.3fr 1fr;
+      gap: 1.5rem;
+    }
+
+    @media (max-width: 768px) {
+      .content-grid {
+        grid-template-columns: 1fr;
+      }
     }
 
     .card {
@@ -120,30 +125,6 @@
       padding: 1.25rem;
       box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
       border: 1px solid var(--border);
-    }
-
-    .summary-label {
-      font-size: 0.875rem;
-      color: var(--text-muted);
-      margin-bottom: 0.25rem;
-    }
-
-    .summary-value {
-      font-size: 1.75rem;
-      font-weight: 700;
-      color: var(--accent);
-    }
-
-    .content-grid {
-      display: grid;
-      grid-template-columns: 1.5fr 1fr;
-      gap: 1.5rem;
-    }
-
-    @media (max-width: 768px) {
-      .content-grid {
-        grid-template-columns: 1fr;
-      }
     }
 
     .card-title {
@@ -155,7 +136,7 @@
 
     .chart-container {
       position: relative;
-      height: 300px;
+      height: 360px;
       width: 100%;
     }
 
@@ -181,8 +162,21 @@
       text-align: right;
     }
 
-    tr:last-child td {
+    tr.total-row td {
+      font-weight: 700;
+      background-color: #f8fafc;
+      border-top: 2px solid var(--border);
       border-bottom: none;
+    }
+
+    .color-dot {
+      display: inline-block;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      margin-right: 0.5rem;
+      vertical-align: middle;
+      border: 1px solid rgba(0, 0, 0, 0.25);
     }
   </style>
 </head>
@@ -190,40 +184,25 @@
   <div class="container">
     <header>
       <div>
-        <h1>各年級人數統計</h1>
-        <p class="subtitle">自動讀取同目錄的 <code>08-02.csv</code>，或手動選擇 CSV 檔案</p>
+        <h1>各地區佔比圓餅圖</h1>
+        <p class="subtitle">自動讀取同目錄的 <code>8-2-1.csv</code>，或手動選擇 CSV 檔案</p>
       </div>
       <div class="upload-area">
         <label class="btn" for="csvFileInput">選擇 CSV 檔案</label>
         <input type="file" id="csvFileInput" accept=".csv" />
-        <button class="btn btn-secondary" id="reloadBtn">重新讀取 08-02.csv</button>
+        <button class="btn btn-secondary" id="reloadBtn">重新讀取 8-2-1.csv</button>
       </div>
     </header>
 
     <div id="statusBanner" class="status-banner">
-      正在嘗試讀取 08-02.csv ...
-    </div>
-
-    <div class="summary-grid">
-      <div class="card">
-        <div class="summary-label">總人數</div>
-        <div class="summary-value" id="totalStudents">-</div>
-      </div>
-      <div class="card">
-        <div class="summary-label">平均年級人數</div>
-        <div class="summary-value" id="avgStudents">-</div>
-      </div>
-      <div class="card">
-        <div class="summary-label">人數最多</div>
-        <div class="summary-value" id="maxGrade">-</div>
-      </div>
+      正在嘗試讀取 8-2-1.csv ...
     </div>
 
     <div class="content-grid">
       <div class="card">
-        <div class="card-title">各年級人數長條圖</div>
+        <div class="card-title">圓餅圖視覺化</div>
         <div class="chart-container">
-          <canvas id="barChart"></canvas>
+          <canvas id="pieChart"></canvas>
         </div>
       </div>
 
@@ -232,8 +211,8 @@
         <table>
           <thead>
             <tr>
-              <th>年級</th>
-              <th class="num">人數</th>
+              <th>地區 (Region)</th>
+              <th class="num">數值 (Value)</th>
               <th class="num">佔比</th>
             </tr>
           </thead>
@@ -250,12 +229,18 @@
   <script>
     let chartInstance = null;
     const statusBanner = document.getElementById("statusBanner");
-    const totalEl = document.getElementById("totalStudents");
-    const avgEl = document.getElementById("avgStudents");
-    const maxEl = document.getElementById("maxGrade");
     const tableBody = document.getElementById("dataTableBody");
     const fileInput = document.getElementById("csvFileInput");
     const reloadBtn = document.getElementById("reloadBtn");
+
+    // 對應原圖的配色 (USA, UK, Canada, Other, Australia)
+    const sliceColors = [
+      "#f2dfb3", // USA - 淺米黃
+      "#dda0dd", // UK - 粉紫
+      "#ff6347", // Canada - 橘紅
+      "#b03060", // Other - 紫紅
+      "#8fbc8f"  // Australia - 鼠尾草綠
+    ];
 
     function setStatus(message, isError = false) {
       statusBanner.textContent = message;
@@ -263,114 +248,109 @@
     }
 
     function parseCSV(text) {
-      const cleanText = text.replace(/^\uFEFF/, "").trim();
-      const lines = cleanText.split(/\r?\n/).filter(line => line.trim() !== "");
+      const cleanText = text.replace(/^﻿/, "").trim();
+      const lines = cleanText.split(/
+?
+/).filter(line => line.trim() !== "");
       const rows = [];
 
       for (let i = 1; i < lines.length; i++) {
         const parts = lines[i].split(",");
         if (parts.length >= 2) {
-          const grade = parts[0].trim();
-          const count = Number(parts[1].trim());
-          if (grade && !Number.isNaN(count)) {
-            rows.push({ grade, count });
+          const region = parts[0].trim();
+          const value = Number(parts[1].trim());
+          if (region && !Number.isNaN(value)) {
+            rows.push({ region, value });
           }
         }
       }
       return rows;
     }
 
-    function renderDashboard(data, sourceLabel) {
+    function renderChart(data, sourceLabel) {
       if (!data.length) {
-        setStatus("CSV 檔案內容為空或格式不正確（請確認為「年級,人數」兩欄）。", true);
+        setStatus("CSV 檔案內容為空或格式不正確（請確認為「Region,Value」兩欄）。", true);
         return;
       }
 
-      const labels = data.map(d => d.grade);
-      const counts = data.map(d => d.count);
-      const total = counts.reduce((sum, n) => sum + n, 0);
-      const avg = (total / counts.length).toFixed(1);
-      const maxVal = Math.max(...counts);
-      const maxGrades = data.filter(d => d.count === maxVal).map(d => d.grade).join("、");
+      const labels = data.map(d => d.region);
+      const values = data.map(d => d.value);
+      const total = values.reduce((sum, n) => sum + n, 0);
+      const bgColors = data.map((_, idx) => sliceColors[idx % sliceColors.length]);
 
-      totalEl.textContent = `${total} 人`;
-      avgEl.textContent = `${avg} 人`;
-      maxEl.textContent = `${maxGrades} (${maxVal})`;
-
-      tableBody.innerHTML = data.map(d => {
-        const pct = total > 0 ? ((d.count / total) * 100).toFixed(1) : "0.0";
+      const rowsHtml = data.map((d, idx) => {
+        const pct = total > 0 ? ((d.value / total) * 100).toFixed(1) : "0.0";
         return `
           <tr>
-            <td>${d.grade}</td>
-            <td class="num">${d.count}</td>
+            <td><span class="color-dot" style="background-color:${bgColors[idx]};"></span>${d.region}</td>
+            <td class="num">${d.value}</td>
             <td class="num">${pct}%</td>
           </tr>
         `;
       }).join("");
 
-      const ctx = document.getElementById("barChart").getContext("2d");
+      tableBody.innerHTML = rowsHtml + `
+        <tr class="total-row">
+          <td>總計</td>
+          <td class="num">${total}</td>
+          <td class="num">100.0%</td>
+        </tr>
+      `;
+
+      const ctx = document.getElementById("pieChart").getContext("2d");
       if (chartInstance) {
         chartInstance.destroy();
       }
 
       chartInstance = new Chart(ctx, {
-        type: "bar",
+        type: "pie",
         data: {
           labels: labels,
           datasets: [{
-            label: "人數",
-            data: counts,
-            backgroundColor: [
-              "rgba(59, 130, 246, 0.8)",
-              "rgba(37, 99, 235, 0.8)",
-              "rgba(96, 165, 250, 0.8)",
-              "rgba(30, 64, 175, 0.8)"
-            ],
-            borderColor: "#1d4ed8",
-            borderWidth: 1,
-            borderRadius: 6
+            data: values,
+            backgroundColor: bgColors,
+            borderColor: "#1e293b",
+            borderWidth: 1.2
           }]
         },
         options: {
           responsive: true,
           maintainAspectRatio: false,
           plugins: {
-            legend: { display: false },
+            legend: {
+              position: "bottom",
+              labels: {
+                padding: 16,
+                font: { size: 13 }
+              }
+            },
             tooltip: {
               callbacks: {
                 label: (context) => {
-                  const val = context.parsed.y;
+                  const val = context.parsed;
                   const pct = total > 0 ? ((val / total) * 100).toFixed(1) : "0.0";
-                  return ` ${val} 人 (${pct}%)`;
+                  return ` ${context.label}: ${val} (${pct}%)`;
                 }
-              }
-            }
-          },
-          scales: {
-            y: {
-              beginAtZero: true,
-              ticks: {
-                precision: 0
               }
             }
           }
         }
       });
 
-      setStatus(`已成功讀取：${sourceLabel}（共 ${data.length} 筆年級資料）`);
+      setStatus(`已成功讀取：${sourceLabel}（共 ${data.length} 筆資料，總計 ${total}）`);
     }
 
     async function loadDefaultCSV() {
       try {
-        const res = await fetch("./08-02.csv");
+        const res = await fetch("./8-2-1.csv");
         if (!res.ok) {
           throw new Error(`HTTP ${res.status}`);
         }
         const text = await res.text();
         const data = parseCSV(text);
-        renderDashboard(data, "08-02.csv");
+        renderChart(data, "8-2-1.csv");
       } catch (err) {
-        setStatus("無法自動讀取 08-02.csv（請確認 GitHub 同一資料夾內有上傳 08-02.csv，或點右上方手動選擇檔案）。", true);
+        setStatus("無法自動讀取 8-2-1.csv（若直接雙擊開啟 HTML，瀏覽器會因安全性限制阻擋 fetch）。請點擊右上方「選擇 CSV 檔案」手動載入，或透過本機伺服器 / GitHub Pages 開啟。", true);
       }
     }
 
@@ -380,7 +360,7 @@
       const reader = new FileReader();
       reader.onload = (e) => {
         const data = parseCSV(e.target.result);
-        renderDashboard(data, file.name);
+        renderChart(data, file.name);
       };
       reader.readAsText(file, "UTF-8");
     });
