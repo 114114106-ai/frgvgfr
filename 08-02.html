@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>各年級人數統計儀表板 (CSV 讀取版)</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --bg-color: #f4f6f9;
+      --card-bg: #ffffff;
+      --text-main: #1e293b;
+      --text-muted: #64748b;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --border: #e2e8f0;
+      --accent: #0f172a;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+      background-color: var(--bg-color);
+      color: var(--text-main);
+      line-height: 1.6;
+      padding: 2rem 1rem;
+    }
+
+    .container {
+      max-width: 1000px;
+      margin: 0 auto;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+    }
+
+    h1 {
+      font-size: 1.75rem;
+      font-weight: 700;
+      color: var(--accent);
+    }
+
+    .subtitle {
+      font-size: 0.9rem;
+      color: var(--text-muted);
+    }
+
+    .upload-area {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .btn {
+      display: inline-block;
+      padding: 0.5rem 1rem;
+      font-size: 0.9rem;
+      font-weight: 500;
+      color: #fff;
+      background-color: var(--primary);
+      border: none;
+      border-radius: 0.5rem;
+      cursor: pointer;
+      transition: background-color 0.2s;
+    }
+
+    .btn:hover {
+      background-color: var(--primary-hover);
+    }
+
+    .btn-secondary {
+      background-color: #64748b;
+    }
+
+    .btn-secondary:hover {
+      background-color: #475569;
+    }
+
+    input[type="file"] {
+      display: none;
+    }
+
+    .status-banner {
+      padding: 0.75rem 1rem;
+      border-radius: 0.5rem;
+      margin-bottom: 1.5rem;
+      font-size: 0.9rem;
+      background-color: #e0f2fe;
+      color: #0369a1;
+      border: 1px solid #bae6fd;
+    }
+
+    .status-banner.error {
+      background-color: #fef3c7;
+      color: #92400e;
+      border-color: #fde68a;
+    }
+
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .card {
+      background: var(--card-bg);
+      border-radius: 0.75rem;
+      padding: 1.25rem;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+      border: 1px solid var(--border);
+    }
+
+    .summary-label {
+      font-size: 0.875rem;
+      color: var(--text-muted);
+      margin-bottom: 0.25rem;
+    }
+
+    .summary-value {
+      font-size: 1.75rem;
+      font-weight: 700;
+      color: var(--accent);
+    }
+
+    .content-grid {
+      display: grid;
+      grid-template-columns: 1.5fr 1fr;
+      gap: 1.5rem;
+    }
+
+    @media (max-width: 768px) {
+      .content-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .card-title {
+      font-size: 1.1rem;
+      font-weight: 600;
+      margin-bottom: 1rem;
+      color: var(--accent);
+    }
+
+    .chart-container {
+      position: relative;
+      height: 300px;
+      width: 100%;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    th, td {
+      padding: 0.75rem;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.95rem;
+    }
+
+    th {
+      color: var(--text-muted);
+      font-weight: 600;
+      background-color: #f8fafc;
+    }
+
+    td.num, th.num {
+      text-align: right;
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>各年級人數統計</h1>
+        <p class="subtitle">自動讀取同目錄的 <code>08-02.csv</code>，或手動選擇 CSV 檔案</p>
+      </div>
+      <div class="upload-area">
+        <label class="btn" for="csvFileInput">選擇 CSV 檔案</label>
+        <input type="file" id="csvFileInput" accept=".csv" />
+        <button class="btn btn-secondary" id="reloadBtn">重新讀取 08-02.csv</button>
+      </div>
+    </header>
+
+    <div id="statusBanner" class="status-banner">
+      正在嘗試讀取 08-02.csv ...
+    </div>
+
+    <div class="summary-grid">
+      <div class="card">
+        <div class="summary-label">總人數</div>
+        <div class="summary-value" id="totalStudents">-</div>
+      </div>
+      <div class="card">
+        <div class="summary-label">平均年級人數</div>
+        <div class="summary-value" id="avgStudents">-</div>
+      </div>
+      <div class="card">
+        <div class="summary-label">人數最多</div>
+        <div class="summary-value" id="maxGrade">-</div>
+      </div>
+    </div>
+
+    <div class="content-grid">
+      <div class="card">
+        <div class="card-title">各年級人數長條圖</div>
+        <div class="chart-container">
+          <canvas id="barChart"></canvas>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">數據明細表</div>
+        <table>
+          <thead>
+            <tr>
+              <th>年級</th>
+              <th class="num">人數</th>
+              <th class="num">佔比</th>
+            </tr>
+          </thead>
+          <tbody id="dataTableBody">
+            <tr>
+              <td colspan="3" style="text-align:center; color:#64748b;">尚無資料</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let chartInstance = null;
+    const statusBanner = document.getElementById("statusBanner");
+    const totalEl = document.getElementById("totalStudents");
+    const avgEl = document.getElementById("avgStudents");
+    const maxEl = document.getElementById("maxGrade");
+    const tableBody = document.getElementById("dataTableBody");
+    const fileInput = document.getElementById("csvFileInput");
+    const reloadBtn = document.getElementById("reloadBtn");
+
+    function setStatus(message, isError = false) {
+      statusBanner.textContent = message;
+      statusBanner.className = isError ? "status-banner error" : "status-banner";
+    }
+
+    function parseCSV(text) {
+      // 移除 UTF-8 BOM
+      const cleanText = text.replace(/^﻿/, "").trim();
+      const lines = cleanText.split(/?
+/).filter(line => line.trim() !== "");
+      const rows = [];
+
+      // 略過第一列標題
+      for (let i = 1; i < lines.length; i++) {
+        const parts = lines[i].split(",");
+        if (parts.length >= 2) {
+          const grade = parts[0].trim();
+          const count = Number(parts[1].trim());
+          if (grade && !Number.isNaN(count)) {
+            rows.push({ grade, count });
+          }
+        }
+      }
+      return rows;
+    }
+
+    function renderDashboard(data, sourceLabel) {
+      if (!data.length) {
+        setStatus("CSV 檔案內容為空或格式不正確（請確認為「年級,人數」兩欄）。", true);
+        return;
+      }
+
+      const labels = data.map(d => d.grade);
+      const counts = data.map(d => d.count);
+      const total = counts.reduce((sum, n) => sum + n, 0);
+      const avg = (total / counts.length).toFixed(1);
+      const maxVal = Math.max(...counts);
+      const maxGrades = data.filter(d => d.count === maxVal).map(d => d.grade).join("、");
+
+      totalEl.textContent = `${total} 人`;
+      avgEl.textContent = `${avg} 人`;
+      maxEl.textContent = `${maxGrades} (${maxVal})`;
+
+      // 更新表格
+      tableBody.innerHTML = data.map(d => {
+        const pct = total > 0 ? ((d.count / total) * 100).toFixed(1) : "0.0";
+        return `
+          <tr>
+            <td>${d.grade}</td>
+            <td class="num">${d.count}</td>
+            <td class="num">${pct}%</td>
+          </tr>
+        `;
+      }).join("");
+
+      // 更新長條圖
+      const ctx = document.getElementById("barChart").getContext("2d");
+      if (chartInstance) {
+        chartInstance.destroy();
+      }
+
+      chartInstance = new Chart(ctx, {
+        type: "bar",
+        data: {
+          labels: labels,
+          datasets: [{
+            label: "人數",
+            data: counts,
+            backgroundColor: [
+              "rgba(59, 130, 246, 0.8)",
+              "rgba(37, 99, 235, 0.8)",
+              "rgba(96, 165, 250, 0.8)",
+              "rgba(30, 64, 175, 0.8)"
+            ],
+            borderColor: "#1d4ed8",
+            borderWidth: 1,
+            borderRadius: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: (context) => {
+                  const val = context.parsed.y;
+                  const pct = total > 0 ? ((val / total) * 100).toFixed(1) : "0.0";
+                  return ` ${val} 人 (${pct}%)`;
+                }
+              }
+            }
+          },
+          scales: {
+            y: {
+              beginAtZero: true,
+              ticks: {
+                precision: 0
+              }
+            }
+          }
+        }
+      });
+
+      setStatus(`已成功讀取：${sourceLabel}（共 ${data.length} 筆年級資料）`);
+    }
+
+    async function loadDefaultCSV() {
+      try {
+        const res = await fetch("./08-02.csv");
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        const text = await res.text();
+        const data = parseCSV(text);
+        renderDashboard(data, "08-02.csv");
+      } catch (err) {
+        setStatus("無法自動讀取 08-02.csv（若直接雙擊開啟 HTML，瀏覽器會因安全性限制阻擋 fetch）。請點擊右上方「選擇 CSV 檔案」手動載入，或透過本機伺服器開啟。", true);
+      }
+    }
+
+    fileInput.addEventListener("change", (event) => {
+      const file = event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const data = parseCSV(e.target.result);
+        renderDashboard(data, file.name);
+      };
+      reader.readAsText(file, "UTF-8");
+    });
+
+    reloadBtn.addEventListener("click", loadDefaultCSV);
+
+    // 頁面載入時自動嘗試讀取 08-02.csv
+    loadDefaultCSV();
+  </script>
+</body>
+</html>
